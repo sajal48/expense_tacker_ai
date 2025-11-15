@@ -5,6 +5,12 @@ import { getUser, signOut } from '@/app/actions/auth'
 import { getExpenseStats } from '@/app/actions/expenses'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ChatAssistant } from '@/components/chat-assistant'
+
+async function handleSignOut() {
+  'use server'
+  await signOut()
+}
 
 export default async function DashboardPage() {
   const user = await getUser()
@@ -26,7 +32,7 @@ export default async function DashboardPage() {
               <span className="text-sm text-muted-foreground">
                 {user.email}
               </span>
-              <form action={signOut}>
+              <form action={handleSignOut}>
                 <Button type="submit" variant="outline">
                   Sign out
                 </Button>
@@ -127,6 +133,29 @@ export default async function DashboardPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* AI Chat Assistant */}
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="lg:col-span-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Quick Tips</CardTitle>
+                  <CardDescription>
+                    AI-powered insights and recommendations
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-sm text-muted-foreground">
+                    Use the chat assistant to get personalized financial advice, categorize expenses,
+                    and understand your spending patterns better.
+                  </p>
+                </CardContent>
+              </Card>
+            </div>
+            <div className="lg:col-span-1">
+              <ChatAssistant />
+            </div>
+          </div>
         </div>
       </main>
     </div>

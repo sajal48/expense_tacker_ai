@@ -16,18 +16,21 @@ export async function getAnalyticsData() {
     .eq('user_id', user.id)
     .order('date', { ascending: true })
 
-  if (error) {
-    return { error: error.message }
+  if (error || !expenses) {
+    return { error: error?.message || 'Failed to fetch expenses' }
   }
 
+  // Type the expenses data
+  const typedExpenses = expenses as Array<{ amount: number | string; category: string; payment_method: string; date: string }>
+
   // Category breakdown
-  const categoryData = expenses.reduce((acc, exp) => {
+  const categoryData = typedExpenses.reduce((acc, exp) => {
     acc[exp.category] = (acc[exp.category] || 0) + Number(exp.amount)
     return acc
   }, {} as Record<string, number>)
 
   // Payment method breakdown
-  const paymentMethodData = expenses.reduce((acc, exp) => {
+  const paymentMethodData = typedExpenses.reduce((acc, exp) => {
     acc[exp.payment_method] = (acc[exp.payment_method] || 0) + Number(exp.amount)
     return acc
   }, {} as Record<string, number>)
@@ -37,7 +40,7 @@ export async function getAnalyticsData() {
   const now = new Date()
   const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1)
 
-  expenses.forEach((exp) => {
+  typedExpenses.forEach((exp) => {
     const expDate = new Date(exp.date)
     if (expDate >= sixMonthsAgo) {
       const monthKey = `${expDate.getFullYear()}-${String(expDate.getMonth() + 1).padStart(2, '0')}`
@@ -56,7 +59,7 @@ export async function getAnalyticsData() {
   const dailyData: Record<string, { date: string; amount: number }> = {}
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)
 
-  expenses.forEach((exp) => {
+  typedExpenses.forEach((exp) => {
     const expDate = new Date(exp.date)
     if (expDate >= thirtyDaysAgo) {
       const dateKey = exp.date
@@ -84,8 +87,8 @@ export async function getAnalyticsData() {
   const lastWeekStart = new Date(thisWeekStart)
   lastWeekStart.setDate(lastWeekStart.getDate() - 7)
 
-  const thisWeekExpenses = expenses.filter((exp) => new Date(exp.date) >= thisWeekStart)
-  const lastWeekExpenses = expenses.filter((exp) => {
+  const thisWeekExpenses = typedExpenses.filter((exp) => new Date(exp.date) >= thisWeekStart)
+  const lastWeekExpenses = typedExpenses.filter((exp) => {
     const date = new Date(exp.date)
     return date >= lastWeekStart && date < thisWeekStart
   })

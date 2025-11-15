@@ -13,6 +13,10 @@ import {
 } from '@/components/analytics-charts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
+async function handleSignOut() {
+  'use server'
+  await signOut()
+}
 export default async function AnalyticsPage() {
   const user = await getUser()
 
@@ -73,7 +77,7 @@ export default async function AnalyticsPage() {
               <span className="text-sm text-muted-foreground hidden sm:inline">
                 {user.email}
               </span>
-              <form action={signOut}>
+              <form action={handleSignOut}>
                 <Button type="submit" variant="outline">
                   Sign out
                 </Button>

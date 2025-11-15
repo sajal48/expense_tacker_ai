@@ -8,6 +8,11 @@ import { AddExpenseDialog } from '@/components/add-expense-dialog'
 import { ExpenseStats } from '@/components/expense-stats'
 import { ExpensesView } from '@/components/expenses-view'
 
+async function handleSignOut() {
+  'use server'
+  await signOut()
+}
+
 export default async function ExpensesPage() {
   const user = await getUser()
 
@@ -59,7 +64,7 @@ export default async function ExpensesPage() {
               <span className="text-sm text-muted-foreground hidden sm:inline">
                 {user.email}
               </span>
-              <form action={signOut}>
+              <form action={handleSignOut}>
                 <Button type="submit" variant="outline">
                   Sign out
                 </Button>

@@ -130,7 +130,7 @@ export function EditExpenseDialog({ expense, trigger }: EditExpenseDialogProps) 
               required
               disabled={isLoading}
               value={category}
-              onValueChange={setCategory}
+              onValueChange={(value) => setCategory(value as any)}
             >
               <SelectTrigger>
                 <SelectValue placeholder="Select a category" />
@@ -164,7 +164,7 @@ export function EditExpenseDialog({ expense, trigger }: EditExpenseDialogProps) 
               required
               disabled={isLoading}
               value={paymentMethod}
-              onValueChange={setPaymentMethod}
+              onValueChange={(value) => setPaymentMethod(value as any)}
             >
               <SelectTrigger>
                 <SelectValue placeholder="Select payment method" />
