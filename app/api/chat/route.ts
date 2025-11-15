@@ -1,6 +1,7 @@
 import { openai } from '@ai-sdk/openai';
 import { streamText } from 'ai';
 import { CoreMessage } from 'ai';
+import { getExpensesForAI, getExpenseStatsForAI, getExpenseByCategoryForAI } from '@/app/actions/ai';
 
 // Allow streaming responses up to 30 seconds
 export const maxDuration = 30;
@@ -57,7 +58,10 @@ function isFinancialQuery(text: string): boolean {
   const financialKeywords = [
     'expense', 'budget', 'spending', 'cost', 'price', 'bill', 'payment',
     'money', 'income', 'savings', 'financial', 'category', 'track',
-    'how much', 'total', 'average', 'monthly', 'weekly', 'daily'
+    'how much', 'total', 'average', 'monthly', 'weekly', 'daily',
+    'spent', 'spends', 'food', 'transport', 'entertainment', 'utilities',
+    'healthcare', 'shopping', 'education', 'travel', 'breakdown',
+    'analyze', 'pattern', 'trend'
   ];
   
   const lowerText = text.toLowerCase();
@@ -98,28 +102,73 @@ export async function POST(req: Request) {
       );
     }
 
+    // Fetch expense data to provide context to the AI
+    let expenseContext = '';
+    try {
+      // Check if user is asking about specific data
+      const wantsExpenseList = /show|list|what|which|all expenses/i.test(userInput);
+      const wantsStats = /total|spent|month|week|year|average|summary|how much/i.test(userInput);
+      const categoryMatch = userInput.match(/\b(food|transport|entertainment|utilities|healthcare|shopping|education|travel|other)\b/i);
+      
+      if (wantsExpenseList) {
+        const result = await getExpensesForAI();
+        if (result.data && result.data.length > 0) {
+          const recentExpenses = result.data.slice(0, 5).map(e => 
+            `${e.date}: ${e.description} - $${e.amount} (${e.category})`
+          ).join('\n');
+          expenseContext = `\n\nUser's recent expenses:\n${recentExpenses}\n(Total: ${result.data.length} expenses in system)`;
+        }
+      } else if (wantsStats) {
+        const timeframe = userInput.includes('month') ? 'month' : userInput.includes('week') ? 'week' : userInput.includes('year') ? 'year' : 'month';
+        const result = await getExpenseStatsForAI(timeframe);
+        if (result.data) {
+          const stats = result.data;
+          const categories = Object.entries(stats.byCategory)
+            .map(([cat, amount]) => `${cat}: $${amount.toFixed(2)}`)
+            .join(', ');
+          expenseContext = `\n\nSpending data for ${timeframe}:\nTotal: $${stats.total}\nAverage per expense: $${stats.average}\nCount: ${stats.count}\nBy category: ${categories}`;
+        }
+      } else if (categoryMatch) {
+        const category = categoryMatch[0].toLowerCase();
+        const result = await getExpenseByCategoryForAI(category);
+        if (result.data && result.data.count > 0) {
+          const data = result.data;
+          expenseContext = `\n\n${category} category data:\nTotal spent: $${data.total}\nAverage: $${data.average}\nCount: ${data.count}\nRecent: ${data.expenses.slice(0, 3).map(e => `${e.date} - $${e.amount}`).join(', ')}`;
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching expense context:', error);
+      // Continue without context if fetch fails
+    }
+
     const result = streamText({
       model: openai('gpt-4o-mini'),
-      system: `You are a helpful financial assistant for an expense tracking application. 
-      
+      system: `You are a helpful financial assistant for an expense tracking application.
+
+YOUR CAPABILITIES:
+- You have access to the user's real expense data provided in the conversation
+- Analyze spending patterns and provide insights
+- Answer questions about budget and financial management
+- Help users understand their spending habits
+
 STRICT GUIDELINES:
 - Only answer questions related to expense tracking, budgeting, and financial management
 - Do NOT help with topics outside of personal finance
 - Do NOT process, store, or act on sensitive information like passwords, credit cards, or account numbers
 - If asked about non-financial topics, politely redirect to finance
-- Keep responses concise (under 1000 characters)
+- Keep responses concise and helpful
 - Do NOT provide specific investment advice or stock recommendations
-- Do NOT process actual financial transactions
 - Focus on helping users understand their spending patterns and improve budgeting
+- Use the expense data provided to give specific, accurate answers
 
 You can help users:
-- Analyze spending patterns and trends
-- Categorize and organize expenses
+- Analyze spending patterns and trends based on their data
+- Understand expense categories and amounts
+- Suggest ways to reduce spending
 - Create and manage budgets
-- Find ways to reduce spending
-- Understand financial metrics
+- Track financial progress
 
-Always be friendly, helpful, and respectful.`,
+Always be friendly, helpful, and respectful.${expenseContext}`,
       messages,
     });
 
