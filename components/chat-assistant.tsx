@@ -5,15 +5,18 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Send, Bot, User, AlertCircle } from "lucide-react"
+import { Send, Bot, User, AlertCircle, Upload, X } from "lucide-react"
 import { useRef, useEffect, useState } from "react"
 import { CoreMessage } from "ai"
+import { ExpenseConfirmationForm } from "@/components/expense-confirmation-form"
 
 // Client-side guardrails
 const CLIENT_GUARDRAILS = {
   MAX_INPUT_LENGTH: 2000,
   MIN_INPUT_LENGTH: 1,
   RATE_LIMIT_MS: 500, // Minimum ms between messages
+  MAX_IMAGE_SIZE: 5 * 1024 * 1024, // 5MB
+  ALLOWED_IMAGE_TYPES: ['image/jpeg', 'image/png', 'image/webp'],
   BLOCKED_PATTERNS: [
     /password/i,
     /credit\s*card/i,
@@ -29,12 +32,16 @@ const CLIENT_GUARDRAILS = {
 
 export function ChatAssistant() {
   const [isMounted, setIsMounted] = useState(false)
-  const [messages, setMessages] = useState<(CoreMessage & { expenseData?: any })[]>([])
+  const [messages, setMessages] = useState<(CoreMessage & { expenseData?: any; extractedData?: any })[]>([])
   const [input, setInput] = useState("")
+  const [showConfirmationForm, setShowConfirmationForm] = useState(false)
+  const [pendingExpenseData, setPendingExpenseData] = useState<any>(null)
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [lastMessageTime, setLastMessageTime] = useState<number>(0)
+  const [selectedImage, setSelectedImage] = useState<{ file: File; preview: string } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Set mounted state on client-side
   useEffect(() => {
@@ -72,6 +79,41 @@ export function ChatAssistant() {
     }
 
     return { valid: true }
+  }
+
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    // Validate file type
+    if (!CLIENT_GUARDRAILS.ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      setError('Please upload a JPEG, PNG, or WebP image.')
+      return
+    }
+
+    // Validate file size
+    if (file.size > CLIENT_GUARDRAILS.MAX_IMAGE_SIZE) {
+      setError('Image must be less than 5MB.')
+      return
+    }
+
+    // Create preview
+    const reader = new FileReader()
+    reader.onload = (event) => {
+      setSelectedImage({
+        file,
+        preview: event.target?.result as string,
+      })
+      setError(null)
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const removeImage = () => {
+    setSelectedImage(null)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
   }
 
   const handleAddExpense = async (expenseData: any, messageIndex: number) => {
@@ -123,6 +165,50 @@ export function ChatAssistant() {
     })
   }
 
+  const handleFormConfirm = async (formData: any) => {
+    setShowConfirmationForm(false)
+    setIsLoading(true)
+    setError(null)
+
+    try {
+      const response = await fetch('/api/add-expense', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(formData),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to add expense')
+      }
+
+      const result = await response.json()
+
+      // Add a confirmation message
+      const confirmationMessage: CoreMessage = {
+        role: 'assistant',
+        content: `✅ Expense added successfully! I've recorded your ${formData.category} expense of $${formData.amount} for "${formData.description}" on ${formData.date}.`,
+      }
+
+      setMessages((prev) => [...prev, confirmationMessage])
+      setPendingExpenseData(null)
+    } catch (error) {
+      console.error('Error adding expense:', error)
+      setError(error instanceof Error ? error.message : 'Failed to add expense')
+      // Reopen form if there was an error
+      setShowConfirmationForm(true)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleFormCancel = () => {
+    setShowConfirmationForm(false)
+    setPendingExpenseData(null)
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
@@ -136,32 +222,78 @@ export function ChatAssistant() {
       return
     }
 
-    // Validate input
-    const validation = validateInput(input)
-    if (!validation.valid) {
-      setError(validation.error || "Invalid message")
-      return
+    // Validate input (if no image, require text input)
+    if (!selectedImage) {
+      const validation = validateInput(input)
+      if (!validation.valid) {
+        setError(validation.error || "Invalid message")
+        return
+      }
     }
 
     const userMessage: CoreMessage = {
       role: "user",
-      content: input.trim(),
+      content: input.trim() || (selectedImage ? "I've uploaded a receipt image. Can you extract the expense details?" : ""),
     }
 
     setMessages((prev) => [...prev, userMessage])
+    
+    // If there's an image, show it in the chat
+    if (selectedImage) {
+      setMessages((prev) => [...prev, {
+        role: "user",
+        content: `[IMAGE: ${selectedImage.file.name}]`,
+      }])
+    }
+
     setInput("")
     setIsLoading(true)
     setLastMessageTime(now)
 
+    try {
+      // Prepare the request body
+      const requestBody: any = {
+        messages: [...messages, userMessage],
+      }
+
+      // If image is selected, add it to request
+      if (selectedImage) {
+        const reader = new FileReader()
+        reader.onload = async () => {
+          const base64 = reader.result as string
+          requestBody.image = base64
+          requestBody.imageName = selectedImage.file.name
+
+          await sendChatRequest(requestBody)
+        }
+        reader.readAsDataURL(selectedImage.file)
+        removeImage()
+      } else {
+        await sendChatRequest(requestBody)
+      }
+    } catch (error) {
+      console.error("Chat error:", error)
+      const errorMessage = error instanceof Error ? error.message : "Failed to send message. Please try again."
+      setError(errorMessage)
+      
+      // Remove the last user messages if there was an error
+      setMessages((prev) => {
+        let removeCount = 1
+        if (selectedImage) removeCount = 2 // Remove both user message and image message
+        return prev.slice(0, -removeCount)
+      })
+      setIsLoading(false)
+    }
+  }
+
+  const sendChatRequest = async (requestBody: any) => {
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          messages: [...messages, userMessage],
-        }),
+        body: JSON.stringify(requestBody),
       })
 
       if (!response.ok) {
@@ -185,30 +317,104 @@ export function ChatAssistant() {
         throw new Error("Empty response received")
       }
 
-      // Check if the AI response contains an expense creation request
-      const expenseMatch = text.match(/\[ADD_EXPENSE:\s*({[^}]+})\s*\]/)
-      let processedText = text
-      let expenseData = null
-
-      if (expenseMatch) {
+      // Helper function to extract JSON from text with proper bracket matching
+      const extractJSON = (text: string, prefix: string) => {
+        const startPattern = new RegExp(`\\[${prefix}:\\s*`)
+        const match = text.match(startPattern)
+        if (!match) return null
+        
+        const startIdx = match.index! + match[0].length
+        let braceCount = 0
+        let inString = false
+        let escaped = false
+        let jsonEnd = -1
+        
+        for (let i = startIdx; i < text.length; i++) {
+          const char = text[i]
+          
+          if (escaped) {
+            escaped = false
+            continue
+          }
+          
+          if (char === '\\') {
+            escaped = true
+            continue
+          }
+          
+          if (char === '"') {
+            inString = !inString
+            continue
+          }
+          
+          if (!inString) {
+            if (char === '{') braceCount++
+            if (char === '}') {
+              braceCount--
+              if (braceCount === 0) {
+                jsonEnd = i + 1
+                break
+              }
+            }
+          }
+        }
+        
+        if (jsonEnd === -1) return null
+        
+        const jsonStr = text.substring(startIdx, jsonEnd)
         try {
-          // Extract the JSON data from the AI response
-          expenseData = JSON.parse(expenseMatch[1])
-          // Remove the [ADD_EXPENSE: ...] part from the displayed message
-          processedText = text.replace(expenseMatch[0], '').trim()
+          return JSON.parse(jsonStr)
         } catch (e) {
-          // If parsing fails, just show the original text
-          console.error('Failed to parse expense data:', e)
+          console.error(`Failed to parse ${prefix}:`, e)
+          return null
         }
       }
 
-      const assistantMessage: CoreMessage & { expenseData?: any } = {
+      // Check if the AI response contains receipt extraction
+      const extractedData = extractJSON(text, 'EXTRACT_RECEIPT')
+      // Check if the AI response contains an expense creation request
+      const expenseData = extractJSON(text, 'ADD_EXPENSE')
+      
+      let processedText = text
+
+      if (extractedData) {
+        try {
+          // Remove the [EXTRACT_RECEIPT: ...] part from the displayed message
+          const extractMatch = text.match(/\[EXTRACT_RECEIPT:\s*\{[^]*?\}\s*\]/)
+          if (extractMatch) {
+            processedText = text.replace(extractMatch[0], '').trim()
+          }
+          // Show the form dialog
+          setPendingExpenseData(extractedData)
+          setShowConfirmationForm(true)
+        } catch (e) {
+          // If parsing fails, just show the original text
+          console.error('Failed to process extracted data:', e)
+        }
+      } else if (expenseData) {
+        try {
+          // Remove the [ADD_EXPENSE: ...] part from the displayed message
+          const expenseMatch = text.match(/\[ADD_EXPENSE:\s*\{[^]*?\}\s*\]/)
+          if (expenseMatch) {
+            processedText = text.replace(expenseMatch[0], '').trim()
+          }
+        } catch (e) {
+          // If parsing fails, just show the original text
+          console.error('Failed to process expense data:', e)
+        }
+      }
+
+      const assistantMessage: CoreMessage & { expenseData?: any; extractedData?: any } = {
         role: "assistant",
         content: processedText,
       }
 
       if (expenseData) {
         assistantMessage.expenseData = expenseData
+      }
+
+      if (extractedData) {
+        assistantMessage.extractedData = extractedData
       }
 
       setMessages((prev) => [...prev, assistantMessage])
@@ -349,19 +555,63 @@ export function ChatAssistant() {
       </CardContent>
 
       <CardFooter className="border-t p-4 flex-col gap-2">
+        {selectedImage && (
+          <div className="w-full flex gap-2 items-end">
+            <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-muted">
+              <img
+                src={selectedImage.preview}
+                alt="Receipt preview"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="flex-1">
+              <p className="text-xs font-medium text-foreground">{selectedImage.file.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {(selectedImage.file.size / 1024).toFixed(1)} KB
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={removeImage}
+              disabled={isLoading}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
         <form onSubmit={handleSubmit} className="flex w-full gap-2">
           <Input
-            placeholder="Ask about your expenses, budget, or spending patterns..."
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleImageSelect}
+            disabled={isLoading}
+            className="hidden"
+          />
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isLoading}
+            title="Upload receipt image"
+          >
+            <Upload className="h-4 w-4" />
+          </Button>
+          <Input
+            placeholder="Ask about your expenses, budget, or upload a receipt..."
             value={input}
             onChange={(e) => {
               setInput(e.target.value)
               setError(null)
             }}
-            disabled={isLoading}
+            disabled={isLoading || showConfirmationForm}
             maxLength={CLIENT_GUARDRAILS.MAX_INPUT_LENGTH}
             className="flex-1"
           />
-          <Button type="submit" size="icon" disabled={!input.trim() || isLoading}>
+          <Button type="submit" size="icon" disabled={(!input.trim() && !selectedImage) || isLoading}>
             <Send className="h-4 w-4" />
           </Button>
         </form>
@@ -369,6 +619,17 @@ export function ChatAssistant() {
           {input.length > 0 && `${input.length}/${CLIENT_GUARDRAILS.MAX_INPUT_LENGTH}`}
         </p>
       </CardFooter>
+
+      {/* Expense Confirmation Form Dialog */}
+      {pendingExpenseData && (
+        <ExpenseConfirmationForm
+          isOpen={showConfirmationForm}
+          data={pendingExpenseData}
+          onConfirm={handleFormConfirm}
+          onCancel={handleFormCancel}
+          missingFields={pendingExpenseData.missingFields || []}
+        />
+      )}
     </Card>
   )
 }

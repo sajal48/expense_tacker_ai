@@ -62,7 +62,8 @@ function isFinancialQuery(text: string): boolean {
     'spent', 'spends', 'food', 'transport', 'entertainment', 'utilities',
     'healthcare', 'shopping', 'education', 'travel', 'breakdown',
     'analyze', 'pattern', 'trend', 'add', 'create', 'record', 'log',
-    'yes', 'confirm', 'proceed', 'correct', 'ok', 'okay', 'sure'
+    'yes', 'confirm', 'proceed', 'correct', 'ok', 'okay', 'sure',
+    'cash', 'credit', 'debit', 'card', 'bkash', 'bank', 'transfer'
   ];
   
   const lowerText = text.toLowerCase();
@@ -71,7 +72,35 @@ function isFinancialQuery(text: string): boolean {
 
 export async function POST(req: Request) {
   try {
-    const { messages } = await req.json();
+    const body = await req.json();
+    let { messages } = body;
+    const { image, imageName } = body;
+
+    // If image is provided, inject a message asking AI to analyze it
+    if (image) {
+      // Convert base64 to image URL for OpenAI
+      const imageMessage: CoreMessage = {
+        role: 'user',
+        content: [
+          {
+            type: 'image',
+            image: image, // OpenAI SDK handles base64 directly with 'data:' prefix
+          },
+          {
+            type: 'text',
+            text: `This is a receipt image (${imageName}). Please analyze it and extract the following expense details:
+1. Amount/Total
+2. Category (choose from: food, transport, entertainment, utilities, healthcare, shopping, education, travel, other)
+3. Description/Merchant
+4. Date (if visible, in YYYY-MM-DD format, otherwise use today's date)
+5. Payment method (if visible)
+
+Ask me for any missing information before proceeding.`,
+          },
+        ],
+      };
+      messages = [...messages, imageMessage];
+    }
 
     // Validate messages
     const validation = validateMessages(messages);
@@ -91,10 +120,22 @@ export async function POST(req: Request) {
       );
     }
 
-    const userInput = typeof lastMessage.content === 'string' ? lastMessage.content : '';
+    // Check if it's a financial query (skip for image messages)
+    let isImageMessage = false;
+    let userInput = '';
+    
+    if (typeof lastMessage.content === 'string') {
+      userInput = lastMessage.content;
+    } else if (Array.isArray(lastMessage.content)) {
+      // Check if this is an image message
+      isImageMessage = lastMessage.content.some((block: any) => block.type === 'image');
+      // Extract text content if available
+      const textBlock = lastMessage.content.find((block: any) => block.type === 'text');
+      userInput = textBlock?.text || '';
+    }
 
-    // Check if it's a financial query
-    if (!isFinancialQuery(userInput)) {
+    // Check if it's a financial query (image messages are always allowed)
+    if (!isImageMessage && !isFinancialQuery(userInput)) {
       return new Response(
         JSON.stringify({ 
           error: 'I can only help with expense tracking and financial questions. Please ask about your expenses, budget, or spending patterns.' 
@@ -152,31 +193,37 @@ YOUR CAPABILITIES:
 - Answer questions about budget and financial management
 - Help users understand their spending habits
 - Add new expenses when requested (WITH CONFIRMATION)
+- Analyze receipt images to extract expense details
+
+RECEIPT IMAGE ANALYSIS:
+When a user uploads a receipt image, ALWAYS:
+1. Carefully examine the image to extract expense information
+2. Try to identify: Amount/Total, Merchant/Description, Date, Category, Payment method
+3. Output the extracted data in this EXACT JSON format:
+
+[EXTRACT_RECEIPT: {"amount": "25.50", "category": "food", "description": "Coffee at Starbucks", "date": "2024-11-15", "paymentMethod": "", "missingFields": ["paymentMethod"]}]
+
+Then ask the user to fill in any missing information using a conversational message.
+
+EXAMPLE:
+"I've analyzed your receipt. Here's what I found:
+- Amount: RM 8.90
+- Merchant: KKV Pavilion
+- Category: Shopping
+- Date: 2025-11-02
+- Payment Method: (not visible)
+
+I'll open a form where you can review and update these details."
+
+[EXTRACT_RECEIPT: {"amount": "8.90", "category": "shopping", "description": "KKV Pavilion", "date": "2025-11-02", "paymentMethod": "", "missingFields": ["paymentMethod"]}]
 
 ADDING EXPENSES:
-When a user asks to add/record/log an expense AND they have confirmed, output the expense data in this EXACT format at the END of your message:
+When a user confirms expense via the form or text, output this format:
 
 [ADD_EXPENSE: {"amount": 25.50, "category": "food", "description": "Coffee at Starbucks", "date": "2024-11-15", "paymentMethod": "credit_card", "notes": ""}]
 
-When a user asks to add/record/log an expense, ALWAYS:
-1. Extract the details from their message (amount, category, description, date, payment method)
-2. Ask for confirmation with a clear summary before proceeding
-3. Wait for user confirmation (they say "yes", "confirm", "add it", "proceed", etc.)
-4. ONLY when confirmed, output the [ADD_EXPENSE: {...}] block with the expense details
-
-Example confirmation request:
-"I'll record this expense for you:
-• Amount: $25.50
-• Category: Food
-• Description: Coffee at Starbucks
-• Date: 2024-11-15
-• Payment Method: Credit Card
-
-Is this correct? Say 'yes' to confirm."
-
-Then after confirmation:
-"Perfect! I'm adding this expense now.
-[ADD_EXPENSE: {"amount": 25.50, "category": "food", "description": "Coffee at Starbucks", "date": "2024-11-15", "paymentMethod": "credit_card", "notes": ""}]"
+For text-based confirmation, ALWAYS ask first:
+"I'll record this expense for you. Is this correct? Say 'yes' to confirm."
 
 STRICT GUIDELINES:
 - Only answer questions related to expense tracking, budgeting, and financial management
@@ -187,6 +234,10 @@ STRICT GUIDELINES:
 - Do NOT provide specific investment advice or stock recommendations
 - ALWAYS ask for confirmation before adding any expense
 - Use proper date format (YYYY-MM-DD)
+- When analyzing receipts, be thorough in extracting all visible information
+- If date is not visible on receipt, use today's date unless user specifies otherwise
+- Output both the [EXTRACT_RECEIPT: {...}] JSON and a friendly message explaining what was found
+- Leave empty string for fields that are missing or not visible
 
 You can help users:
 - Analyze spending patterns and trends based on their data
@@ -195,6 +246,7 @@ You can help users:
 - Create and manage budgets
 - Track financial progress
 - Add new expenses with confirmation
+- Extract expense details from receipt images
 
 Always be friendly, helpful, and respectful.${expenseContext}`,
       messages,
