@@ -152,3 +152,110 @@ export async function getExpenseByCategoryForAI(category: string) {
     return { error: 'Failed to fetch category data' }
   }
 }
+
+/**
+ * Create a new expense from AI
+ * Requires confirmation before adding
+ * Used when user asks AI to add an expense
+ */
+export async function createExpenseFromAI(
+  amount: number,
+  category: string,
+  description: string,
+  date: string,
+  paymentMethod: string,
+  notes?: string
+) {
+  try {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+      return { error: 'Not authenticated' }
+    }
+
+    // Validate inputs
+    if (!amount || amount <= 0) {
+      return { error: 'Invalid amount. Please provide a positive number.' }
+    }
+
+    if (!category || category.length === 0) {
+      return { error: 'Category is required.' }
+    }
+
+    if (!description || description.length === 0) {
+      return { error: 'Description is required.' }
+    }
+
+    if (!date || date.length === 0) {
+      return { error: 'Date is required.' }
+    }
+
+    if (!paymentMethod || paymentMethod.length === 0) {
+      return { error: 'Payment method is required.' }
+    }
+
+    // Validate date format (YYYY-MM-DD)
+    const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
+    if (!dateRegex.test(date)) {
+      return { error: 'Invalid date format. Use YYYY-MM-DD.' }
+    }
+
+    // Validate category against allowed values
+    const allowedCategories = ['food', 'transport', 'entertainment', 'utilities', 'healthcare', 'shopping', 'education', 'travel', 'other'];
+    const normalizedCategory = category.toLowerCase();
+    if (!allowedCategories.includes(normalizedCategory)) {
+      return { error: `Invalid category. Allowed: ${allowedCategories.join(', ')}` }
+    }
+
+    // Validate payment method against allowed values
+    const allowedMethods = ['cash', 'credit_card', 'debit_card', 'bkash', 'bank_transfer', 'other'];
+    const normalizedMethod = paymentMethod.toLowerCase().replace(/\s+/g, '_');
+    if (!allowedMethods.includes(normalizedMethod)) {
+      return { error: `Invalid payment method. Allowed: ${allowedMethods.join(', ')}` }
+    }
+
+    // Create the expense
+    const { data, error } = await supabase
+      .from('expenses')
+      .insert([
+        {
+          user_id: user.id,
+          amount: Number(amount),
+          category: normalizedCategory as any,
+          description: description.trim(),
+          date: date,
+          payment_method: normalizedMethod as any,
+          notes: notes ? notes.trim() : null,
+        }
+      ] as any)
+      .select()
+      .single()
+
+    if (error) {
+      console.error('Database error:', error)
+      return { error: 'Failed to create expense. Please try again.' }
+    }
+
+    // Type the response data
+    const expenseData = data as Expense;
+
+    return {
+      success: true,
+      data: {
+        id: expenseData.id,
+        amount: expenseData.amount,
+        category: expenseData.category,
+        description: expenseData.description,
+        date: expenseData.date,
+        paymentMethod: expenseData.payment_method,
+        notes: expenseData.notes,
+        message: `Expense successfully added: $${expenseData.amount} for ${expenseData.description} (${expenseData.category})`
+      }
+    }
+  } catch (error) {
+    console.error('Error creating expense from AI:', error)
+    return { error: 'An unexpected error occurred. Please try again.' }
+  }
+}
+

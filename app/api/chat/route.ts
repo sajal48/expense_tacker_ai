@@ -1,7 +1,7 @@
 import { openai } from '@ai-sdk/openai';
 import { streamText } from 'ai';
 import { CoreMessage } from 'ai';
-import { getExpensesForAI, getExpenseStatsForAI, getExpenseByCategoryForAI } from '@/app/actions/ai';
+import { getExpensesForAI, getExpenseStatsForAI, getExpenseByCategoryForAI, createExpenseFromAI } from '@/app/actions/ai';
 
 // Allow streaming responses up to 30 seconds
 export const maxDuration = 30;
@@ -61,7 +61,8 @@ function isFinancialQuery(text: string): boolean {
     'how much', 'total', 'average', 'monthly', 'weekly', 'daily',
     'spent', 'spends', 'food', 'transport', 'entertainment', 'utilities',
     'healthcare', 'shopping', 'education', 'travel', 'breakdown',
-    'analyze', 'pattern', 'trend'
+    'analyze', 'pattern', 'trend', 'add', 'create', 'record', 'log',
+    'yes', 'confirm', 'proceed', 'correct', 'ok', 'okay', 'sure'
   ];
   
   const lowerText = text.toLowerCase();
@@ -150,6 +151,32 @@ YOUR CAPABILITIES:
 - Analyze spending patterns and provide insights
 - Answer questions about budget and financial management
 - Help users understand their spending habits
+- Add new expenses when requested (WITH CONFIRMATION)
+
+ADDING EXPENSES:
+When a user asks to add/record/log an expense AND they have confirmed, output the expense data in this EXACT format at the END of your message:
+
+[ADD_EXPENSE: {"amount": 25.50, "category": "food", "description": "Coffee at Starbucks", "date": "2024-11-15", "paymentMethod": "credit_card", "notes": ""}]
+
+When a user asks to add/record/log an expense, ALWAYS:
+1. Extract the details from their message (amount, category, description, date, payment method)
+2. Ask for confirmation with a clear summary before proceeding
+3. Wait for user confirmation (they say "yes", "confirm", "add it", "proceed", etc.)
+4. ONLY when confirmed, output the [ADD_EXPENSE: {...}] block with the expense details
+
+Example confirmation request:
+"I'll record this expense for you:
+• Amount: $25.50
+• Category: Food
+• Description: Coffee at Starbucks
+• Date: 2024-11-15
+• Payment Method: Credit Card
+
+Is this correct? Say 'yes' to confirm."
+
+Then after confirmation:
+"Perfect! I'm adding this expense now.
+[ADD_EXPENSE: {"amount": 25.50, "category": "food", "description": "Coffee at Starbucks", "date": "2024-11-15", "paymentMethod": "credit_card", "notes": ""}]"
 
 STRICT GUIDELINES:
 - Only answer questions related to expense tracking, budgeting, and financial management
@@ -158,8 +185,8 @@ STRICT GUIDELINES:
 - If asked about non-financial topics, politely redirect to finance
 - Keep responses concise and helpful
 - Do NOT provide specific investment advice or stock recommendations
-- Focus on helping users understand their spending patterns and improve budgeting
-- Use the expense data provided to give specific, accurate answers
+- ALWAYS ask for confirmation before adding any expense
+- Use proper date format (YYYY-MM-DD)
 
 You can help users:
 - Analyze spending patterns and trends based on their data
@@ -167,6 +194,7 @@ You can help users:
 - Suggest ways to reduce spending
 - Create and manage budgets
 - Track financial progress
+- Add new expenses with confirmation
 
 Always be friendly, helpful, and respectful.${expenseContext}`,
       messages,

@@ -29,7 +29,7 @@ const CLIENT_GUARDRAILS = {
 
 export function ChatAssistant() {
   const [isMounted, setIsMounted] = useState(false)
-  const [messages, setMessages] = useState<CoreMessage[]>([])
+  const [messages, setMessages] = useState<(CoreMessage & { expenseData?: any })[]>([])
   const [input, setInput] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -72,6 +72,55 @@ export function ChatAssistant() {
     }
 
     return { valid: true }
+  }
+
+  const handleAddExpense = async (expenseData: any, messageIndex: number) => {
+    setIsLoading(true)
+    setError(null)
+    
+    try {
+      const response = await fetch('/api/add-expense', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(expenseData),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}))
+        throw new Error(errorData.error || 'Failed to add expense')
+      }
+
+      const result = await response.json()
+      
+      // Add a confirmation message
+      const confirmationMessage: CoreMessage & { expenseData?: any } = {
+        role: 'assistant',
+        content: `✅ Expense added successfully! I've recorded your ${expenseData.category} expense of $${expenseData.amount} for "${expenseData.description}" on ${expenseData.date}.`,
+      }
+
+      setMessages((prev) => {
+        const updated = [...prev]
+        // Remove the expense data from the original message
+        updated[messageIndex] = { ...updated[messageIndex], expenseData: undefined }
+        return [...updated, confirmationMessage]
+      })
+    } catch (error) {
+      console.error('Error adding expense:', error)
+      setError(error instanceof Error ? error.message : 'Failed to add expense')
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleDeclineExpense = (messageIndex: number) => {
+    // Remove the expense data from the message
+    setMessages((prev) => {
+      const updated = [...prev]
+      updated[messageIndex] = { ...updated[messageIndex], expenseData: undefined }
+      return updated
+    })
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -136,9 +185,30 @@ export function ChatAssistant() {
         throw new Error("Empty response received")
       }
 
-      const assistantMessage: CoreMessage = {
+      // Check if the AI response contains an expense creation request
+      const expenseMatch = text.match(/\[ADD_EXPENSE:\s*({[^}]+})\s*\]/)
+      let processedText = text
+      let expenseData = null
+
+      if (expenseMatch) {
+        try {
+          // Extract the JSON data from the AI response
+          expenseData = JSON.parse(expenseMatch[1])
+          // Remove the [ADD_EXPENSE: ...] part from the displayed message
+          processedText = text.replace(expenseMatch[0], '').trim()
+        } catch (e) {
+          // If parsing fails, just show the original text
+          console.error('Failed to parse expense data:', e)
+        }
+      }
+
+      const assistantMessage: CoreMessage & { expenseData?: any } = {
         role: "assistant",
-        content: text,
+        content: processedText,
+      }
+
+      if (expenseData) {
+        assistantMessage.expenseData = expenseData
       }
 
       setMessages((prev) => [...prev, assistantMessage])
@@ -227,6 +297,36 @@ export function ChatAssistant() {
                     <p className="text-sm whitespace-pre-wrap">
                       {typeof message.content === "string" ? message.content : ""}
                     </p>
+                    {message.expenseData && (
+                      <div className="mt-3 pt-3 border-t border-muted-foreground/20">
+                        <p className="text-xs font-semibold mb-2">Add this expense?</p>
+                        <div className="text-xs space-y-1 mb-3 bg-muted/50 p-2 rounded">
+                          <p>Amount: ${message.expenseData.amount}</p>
+                          <p>Category: {message.expenseData.category}</p>
+                          <p>Description: {message.expenseData.description}</p>
+                          <p>Date: {message.expenseData.date}</p>
+                          <p>Payment: {message.expenseData.paymentMethod}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="default"
+                            onClick={() => handleAddExpense(message.expenseData, index)}
+                            disabled={isLoading}
+                          >
+                            Confirm
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDeclineExpense(index)}
+                            disabled={isLoading}
+                          >
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
