@@ -171,25 +171,34 @@ export function ChatAssistant() {
     setError(null)
 
     try {
-      const response = await fetch('/api/add-expense', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(formData),
-      })
+      // Handle both single expense and multiple expenses
+      const expenses = Array.isArray(formData) ? formData : [formData]
+      let successCount = 0
 
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to add expense')
+      for (const expense of expenses) {
+        const response = await fetch('/api/add-expense', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(expense),
+        })
+
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}))
+          throw new Error(errorData.error || 'Failed to add expense')
+        }
+
+        successCount++
       }
 
-      const result = await response.json()
-
       // Add a confirmation message
+      const isMultiple = expenses.length > 1
       const confirmationMessage: CoreMessage = {
         role: 'assistant',
-        content: `✅ Expense added successfully! I've recorded your ${formData.category} expense of $${formData.amount} for "${formData.description}" on ${formData.date}.`,
+        content: isMultiple
+          ? `✅ Success! I've recorded all ${successCount} expenses from your receipt.`
+          : `✅ Expense added successfully! I've recorded your ${expenses[0].category} expense of $${expenses[0].amount} for "${expenses[0].description}" on ${expenses[0].date}.`,
       }
 
       setMessages((prev) => [...prev, confirmationMessage])
@@ -317,17 +326,19 @@ export function ChatAssistant() {
         throw new Error("Empty response received")
       }
 
-      // Helper function to extract JSON from text with proper bracket matching
+      // Helper function to extract JSON from text with proper bracket matching (handles objects and arrays)
       const extractJSON = (text: string, prefix: string) => {
         const startPattern = new RegExp(`\\[${prefix}:\\s*`)
         const match = text.match(startPattern)
         if (!match) return null
         
         const startIdx = match.index! + match[0].length
+        let bracketCount = 0
         let braceCount = 0
         let inString = false
         let escaped = false
         let jsonEnd = -1
+        let isArray = text[startIdx] === '['
         
         for (let i = startIdx; i < text.length; i++) {
           const char = text[i]
@@ -348,10 +359,18 @@ export function ChatAssistant() {
           }
           
           if (!inString) {
+            if (char === '[') bracketCount++
+            if (char === ']') {
+              bracketCount--
+              if (bracketCount === 0 && isArray) {
+                jsonEnd = i + 1
+                break
+              }
+            }
             if (char === '{') braceCount++
             if (char === '}') {
               braceCount--
-              if (braceCount === 0) {
+              if (braceCount === 0 && !isArray) {
                 jsonEnd = i + 1
                 break
               }
@@ -380,12 +399,18 @@ export function ChatAssistant() {
       if (extractedData) {
         try {
           // Remove the [EXTRACT_RECEIPT: ...] part from the displayed message
-          const extractMatch = text.match(/\[EXTRACT_RECEIPT:\s*\{[^]*?\}\s*\]/)
+          const extractMatch = text.match(/\[EXTRACT_RECEIPT:\s*[\[\{][^\]]*[\]\}]\s*\]/)
           if (extractMatch) {
             processedText = text.replace(extractMatch[0], '').trim()
           }
-          // Show the form dialog
-          setPendingExpenseData(extractedData)
+          // Handle both single expense and array of expenses
+          if (Array.isArray(extractedData)) {
+            // Multiple expenses from receipt
+            setPendingExpenseData(extractedData)
+          } else {
+            // Single expense
+            setPendingExpenseData(extractedData)
+          }
           setShowConfirmationForm(true)
         } catch (e) {
           // If parsing fails, just show the original text
