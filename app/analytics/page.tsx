@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import {
-  ArrowLeft,
   TrendingUp,
   TrendingDown,
   Wallet,
@@ -11,7 +10,7 @@ import {
   PieChart,
   BarChart3
 } from 'lucide-react'
-import { getUser, signOut } from '@/app/actions/auth'
+import { getUser } from '@/app/actions/auth'
 import { getAnalyticsData } from '@/app/actions/analytics'
 import { Button } from '@/components/ui/button'
 import {
@@ -22,15 +21,10 @@ import {
 } from '@/components/analytics-charts'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
-
-async function handleSignOut() {
-  'use server'
-  await signOut()
-}
+import { AppHeader } from '@/components/app-header'
 
 export default async function AnalyticsPage() {
   const user = await getUser()
@@ -78,45 +72,18 @@ export default async function AnalyticsPage() {
   const avgTransaction = totalTransactions > 0 ? totalSpent / totalTransactions : 0
   const isSpendingUp = data.weeklyComparison.change > 0
 
-  // Get user initials for avatar
-  const userInitials = user.email?.slice(0, 2).toUpperCase() || 'U'
-
   return (
     <div className="min-h-screen bg-muted/30">
       {/* Header */}
-      <header className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <Button variant="ghost" size="icon" asChild>
-                <Link href="/dashboard">
-                  <ArrowLeft className="h-5 w-5" />
-                </Link>
-              </Button>
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight">Analytics Dashboard</h1>
-                <p className="text-sm text-muted-foreground">
-                  Comprehensive insights into your spending
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="hidden sm:block text-right">
-                <p className="text-sm font-medium">{user.email}</p>
-                <p className="text-xs text-muted-foreground">Signed in</p>
-              </div>
-              <Avatar>
-                <AvatarFallback>{userInitials}</AvatarFallback>
-              </Avatar>
-              <form action={handleSignOut}>
-                <Button type="submit" variant="outline" size="sm">
-                  Sign out
-                </Button>
-              </form>
-            </div>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        title="Analytics Dashboard"
+        description="Comprehensive insights into your spending"
+        showBackButton
+        backHref="/dashboard"
+        userEmail={user.email || ''}
+        showAvatar
+        variant="sticky"
+      />
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">

@@ -1,16 +1,12 @@
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Wallet, ArrowRight, BarChart3, Receipt } from 'lucide-react'
-import { getUser, signOut } from '@/app/actions/auth'
+import { getUser } from '@/app/actions/auth'
 import { getExpenseStats } from '@/app/actions/expenses'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChatAssistant } from '@/components/chat-assistant'
-
-async function handleSignOut() {
-  'use server'
-  await signOut()
-}
+import { AppHeader } from '@/components/app-header'
 
 export default async function DashboardPage() {
   const user = await getUser()
@@ -24,23 +20,11 @@ export default async function DashboardPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b border-border">
-        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between">
-            <h1 className="text-2xl font-bold">Expense Tracker</h1>
-            <div className="flex items-center gap-4">
-              <span className="text-sm text-muted-foreground">
-                {user.email}
-              </span>
-              <form action={handleSignOut}>
-                <Button type="submit" variant="outline">
-                  Sign out
-                </Button>
-              </form>
-            </div>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        title="Expense Tracker"
+        userEmail={user.email || ''}
+        showAvatar
+      />
 
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         <div className="space-y-8">
