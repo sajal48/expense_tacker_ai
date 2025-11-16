@@ -24,15 +24,15 @@ import {
 import { TrendingUp, TrendingDown } from 'lucide-react'
 
 const categoryColors: Record<string, string> = {
-  food: 'hsl(var(--chart-1))',
-  transport: 'hsl(var(--chart-2))',
-  entertainment: 'hsl(var(--chart-3))',
-  utilities: 'hsl(var(--chart-4))',
-  healthcare: 'hsl(var(--chart-5))',
-  shopping: 'hsl(var(--chart-1))',
-  education: 'hsl(var(--chart-2))',
-  travel: 'hsl(var(--chart-3))',
-  other: 'hsl(var(--chart-4))',
+  food: '#10b981',
+  transport: '#3b82f6',
+  entertainment: '#f59e0b',
+  utilities: '#ef4444',
+  healthcare: '#8b5cf6',
+  shopping: '#ec4899',
+  education: '#14b8a6',
+  travel: '#f97316',
+  other: '#6366f1',
 }
 
 const categoryLabels: Record<string, string> = {
@@ -55,26 +55,35 @@ export function CategoryBreakdown({ data }: CategoryBreakdownProps) {
   const formattedData = data.map((item) => ({
     category: categoryLabels[item.name] || item.name,
     amount: item.value,
-    fill: categoryColors[item.name] || 'hsl(var(--chart-5))',
+    fill: categoryColors[item.name] || '#6366f1',
   }))
+
+  const chartColors = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6']
 
   const chartConfig = formattedData.reduce((acc, item, index) => {
     acc[item.category] = {
       label: item.category,
-      color: `hsl(var(--chart-${(index % 5) + 1}))`,
+      color: chartColors[index % chartColors.length],
     }
     return acc
   }, {} as any)
 
+  const totalAmount = formattedData.reduce((sum, item) => sum + item.amount, 0)
+
   return (
-    <Card>
+    <Card className="shadow-sm">
       <CardHeader>
-        <CardTitle>Spending by Category</CardTitle>
-        <CardDescription>Breakdown of expenses across categories</CardDescription>
+        <CardTitle className="flex items-center justify-between">
+          <span>Category Distribution</span>
+          <span className="text-lg font-normal text-muted-foreground">
+            ৳{totalAmount.toLocaleString('en-BD')}
+          </span>
+        </CardTitle>
+        <CardDescription>How your spending is distributed across categories</CardDescription>
       </CardHeader>
       <CardContent>
-        <ChartContainer config={chartConfig} className="h-[300px]">
-          <PieChart>
+        <ChartContainer config={chartConfig} className="h-[350px] w-full">
+          <PieChart margin={{ top: 10, right: 10, left: 10, bottom: 10 }}>
             <ChartTooltip
               content={
                 <ChartTooltipContent
@@ -88,13 +97,16 @@ export function CategoryBreakdown({ data }: CategoryBreakdownProps) {
               nameKey="category"
               cx="50%"
               cy="50%"
-              outerRadius={80}
-              label={({ category, percent }) => `${category}: ${(percent * 100).toFixed(0)}%`}
+              outerRadius={100}
+              innerRadius={60}
+              label={({ category, percent }) => `${(percent * 100).toFixed(0)}%`}
+              labelLine={false}
             >
               {formattedData.map((entry, index) => (
                 <Cell key={`cell-${index}`} fill={entry.fill} />
               ))}
             </Pie>
+            <ChartLegend content={<ChartLegendContent />} />
           </PieChart>
         </ChartContainer>
       </CardContent>
@@ -110,31 +122,44 @@ export function MonthlyTrends({ data }: MonthlyTrendsProps) {
   const chartConfig = {
     amount: {
       label: 'Amount Spent',
-      color: 'hsl(var(--chart-1))',
+      color: '#10b981',
     },
   }
 
+  const totalSpent = data.reduce((sum, item) => sum + item.amount, 0)
+  const avgMonthly = data.length > 0 ? totalSpent / data.length : 0
+
   return (
-    <Card>
+    <Card className="shadow-sm">
       <CardHeader>
-        <CardTitle>Monthly Spending Trend</CardTitle>
-        <CardDescription>Your expenses over the last 6 months</CardDescription>
+        <div className="flex items-start justify-between">
+          <div>
+            <CardTitle>Monthly Spending Trend</CardTitle>
+            <CardDescription>Your expenses over the last 6 months</CardDescription>
+          </div>
+          <div className="text-right">
+            <p className="text-sm text-muted-foreground">Avg. Monthly</p>
+            <p className="text-lg font-semibold">৳{avgMonthly.toLocaleString('en-BD', { maximumFractionDigits: 0 })}</p>
+          </div>
+        </div>
       </CardHeader>
       <CardContent>
-        <ChartContainer config={chartConfig} className="h-[300px]">
-          <LineChart data={data}>
-            <CartesianGrid strokeDasharray="3 3" />
+        <ChartContainer config={chartConfig} className="h-[350px] w-full">
+          <LineChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 10 }}>
+            <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
             <XAxis
               dataKey="month"
               tickLine={false}
               axisLine={false}
               tickMargin={8}
+              className="text-xs"
             />
             <YAxis
               tickLine={false}
               axisLine={false}
               tickMargin={8}
               tickFormatter={(value) => `৳${value.toLocaleString('en-BD', { notation: 'compact' })}`}
+              className="text-xs"
             />
             <ChartTooltip
               content={
@@ -146,9 +171,10 @@ export function MonthlyTrends({ data }: MonthlyTrendsProps) {
             <Line
               type="monotone"
               dataKey="amount"
-              stroke="hsl(var(--chart-1))"
-              strokeWidth={2}
-              dot={{ fill: 'hsl(var(--chart-1))' }}
+              stroke="#10b981"
+              strokeWidth={3}
+              dot={{ fill: '#10b981', r: 5 }}
+              activeDot={{ r: 7 }}
             />
           </LineChart>
         </ChartContainer>
@@ -162,41 +188,61 @@ interface PaymentMethodsProps {
 }
 
 export function PaymentMethods({ data }: PaymentMethodsProps) {
+  const chartColors = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6']
+
   const formattedData = data.map((item, index) => ({
     method: item.name.replace('_', ' ').replace(/\b\w/g, (l) => l.toUpperCase()),
     amount: item.value,
-    fill: `hsl(var(--chart-${(index % 5) + 1}))`,
+    fill: chartColors[index % chartColors.length],
   }))
 
   const chartConfig = formattedData.reduce((acc, item, index) => {
     acc[item.method] = {
       label: item.method,
-      color: `hsl(var(--chart-${(index % 5) + 1}))`,
+      color: chartColors[index % chartColors.length],
     }
     return acc
   }, {} as any)
 
+  const totalAmount = formattedData.reduce((sum, item) => sum + item.amount, 0)
+  const mostUsed = formattedData.length > 0 ? formattedData.reduce((max, item) => item.amount > max.amount ? item : max) : null
+
   return (
-    <Card>
+    <Card className="shadow-sm">
       <CardHeader>
-        <CardTitle>Payment Methods</CardTitle>
-        <CardDescription>Distribution across payment methods</CardDescription>
+        <div className="flex items-start justify-between">
+          <div>
+            <CardTitle>Payment Methods</CardTitle>
+            <CardDescription>How you're paying for expenses</CardDescription>
+          </div>
+          {mostUsed && (
+            <div className="text-right">
+              <p className="text-sm text-muted-foreground">Most Used</p>
+              <p className="text-lg font-semibold">{mostUsed.method}</p>
+            </div>
+          )}
+        </div>
       </CardHeader>
       <CardContent>
-        <ChartContainer config={chartConfig} className="h-[300px]">
-          <BarChart data={formattedData}>
-            <CartesianGrid strokeDasharray="3 3" />
+        <ChartContainer config={chartConfig} className="h-[350px] w-full">
+          <BarChart data={formattedData} margin={{ top: 10, right: 10, left: 0, bottom: 20 }}>
+            <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
             <XAxis
               dataKey="method"
               tickLine={false}
               axisLine={false}
               tickMargin={8}
+              className="text-xs"
+              angle={-45}
+              textAnchor="end"
+              height={60}
             />
             <YAxis
               tickLine={false}
               axisLine={false}
               tickMargin={8}
               tickFormatter={(value) => `৳${value.toLocaleString('en-BD', { notation: 'compact' })}`}
+              className="text-xs"
             />
             <ChartTooltip
               content={
@@ -222,36 +268,51 @@ interface TopCategoriesProps {
 }
 
 export function TopCategories({ data }: TopCategoriesProps) {
+  const chartColors = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6']
+
   const formattedData = data.map((item, index) => ({
     category: categoryLabels[item.category] || item.category,
     amount: item.amount,
-    fill: categoryColors[item.category] || `hsl(var(--chart-${(index % 5) + 1}))`,
+    fill: categoryColors[item.category] || chartColors[index % chartColors.length],
   }))
 
   const chartConfig = formattedData.reduce((acc, item, index) => {
     acc[item.category] = {
       label: item.category,
-      color: categoryColors[data[index].category] || `hsl(var(--chart-${(index % 5) + 1}))`,
+      color: categoryColors[data[index].category] || chartColors[index % chartColors.length],
     }
     return acc
   }, {} as any)
 
+  const topCategory = formattedData.length > 0 ? formattedData[0] : null
+
   return (
-    <Card>
+    <Card className="shadow-sm">
       <CardHeader>
-        <CardTitle>Top 5 Categories</CardTitle>
-        <CardDescription>Your highest spending categories</CardDescription>
+        <div className="flex items-start justify-between">
+          <div>
+            <CardTitle>Top Categories</CardTitle>
+            <CardDescription>Your highest spending categories</CardDescription>
+          </div>
+          {topCategory && (
+            <div className="text-right">
+              <p className="text-sm text-muted-foreground">Highest</p>
+              <p className="text-lg font-semibold">{topCategory.category}</p>
+            </div>
+          )}
+        </div>
       </CardHeader>
       <CardContent>
-        <ChartContainer config={chartConfig} className="h-[300px]">
-          <BarChart data={formattedData} layout="vertical">
-            <CartesianGrid strokeDasharray="3 3" />
+        <ChartContainer config={chartConfig} className="h-[350px] w-full">
+          <BarChart data={formattedData} layout="vertical" margin={{ top: 10, right: 30, left: 10, bottom: 10 }}>
+            <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
             <XAxis
               type="number"
               tickLine={false}
               axisLine={false}
               tickMargin={8}
               tickFormatter={(value) => `৳${value.toLocaleString('en-BD', { notation: 'compact' })}`}
+              className="text-xs"
             />
             <YAxis
               dataKey="category"
@@ -259,7 +320,8 @@ export function TopCategories({ data }: TopCategoriesProps) {
               tickLine={false}
               axisLine={false}
               tickMargin={8}
-              width={120}
+              width={140}
+              className="text-xs"
             />
             <ChartTooltip
               content={
